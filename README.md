@@ -9,3 +9,27 @@ Celem projektu jest opracowanie wieloprocesowej symulacji funkcjonowania muzeum 
 ## Status projektu
 
 W trakcie realizacji.
+
+
+## Środowisko i kompilacja
+
+Projekt jest realizowany w języku C++17 w środowisku Linux.
+Docelowym środowiskiem uruchomieniowym jest serwer Torus.
+
+### Kompilacja
+
+```bash
+make
+```
+
+### Uruchomienie
+
+```bash
+./bin/director
+```
+
+### Usunięcie plików wynikowych
+
+```bash
+make clean
+```
