@@ -2,13 +2,19 @@ CXX = g++
 CXXFLAGS = -std=c++17 -Wall -Wextra -Wpedantic
 CPPFLAGS = -Iinclude
 
+PROGRAMS = director cashier technician visitor
+TARGETS = $(addprefix bin/,$(PROGRAMS))
+HEADERS = $(wildcard include/*.h)
+
 .PHONY: all clean
 
-all: bin/director
+all: $(TARGETS)
 
-bin/director: src/director.cpp include/config.h
-	mkdir -p bin
+bin/%: src/%.cpp $(HEADERS) | bin
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
 
+bin:
+	mkdir -p bin
+
 clean:
-	rm -f bin/director
+	rm -f $(TARGETS)

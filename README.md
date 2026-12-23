@@ -33,3 +33,14 @@ make
 ```bash
 make clean
 ```
+
+## Parametry uruchomienia
+
+Program dyrektora przyjmuje dwa opcjonalne argumenty:
+
+- Pojemnosc muzeum (domyslnie 10).
+- Laczna liczba zwiedzajacych (domyslnie 20).
+
+Przykladowe uruchomienie: `./bin/director 5 12`.
+
+Pozostale programy: `bin/cashier`, `bin/technician` i `bin/visitor`.
