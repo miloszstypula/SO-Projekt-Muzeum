@@ -22,3 +22,14 @@
 - Sprawdzanie wyników wywołań systemowych.
 - Usuwanie zasobów IPC po zakończeniu symulacji.
 - Minimalne wymagane uprawnienia do zasobów.
+
+## Cykl życia procesów
+
+- Dyrektor tworzy procesy potomne za pomocą fork().
+- Procesy potomne uruchamiają odpowiednie programy za pomocą execl().
+- Dyrektor przechowuje identyfikatory PID utworzonych procesów.
+- Funkcja waitpid() umożliwia odbieranie statusów procesów potomnych.
+- Obsługiwane są błędy wywołań systemowych oraz zakończenia
+  procesów niezerowym kodem wyjścia lub wskutek sygnału.
+- W przypadku błędu tworzenia procesu dyrektor oczekuje na
+  zakończenie wcześniej utworzonych procesów.

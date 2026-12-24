@@ -44,3 +44,12 @@ Program dyrektora przyjmuje dwa opcjonalne argumenty:
 Przykladowe uruchomienie: `./bin/director 5 12`.
 
 Pozostale programy: `bin/cashier`, `bin/technician` i `bin/visitor`.
+
+## Zarządzanie procesami
+
+Dyrektor uruchamia jeden proces kasjera, dwa procesy pracowników
+technicznych oraz osobny proces dla każdego zwiedzającego.
+
+Program należy uruchamiać z głównego katalogu repozytorium.
+
+Na obecnym etapie obowiązuje tymczasowy limit 50 zwiedzających.

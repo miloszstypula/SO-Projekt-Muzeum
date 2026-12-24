@@ -1,11 +1,32 @@
 #include <cstdio>
 #include <iostream>
+#include <vector>
 #include <sys/resource.h>
 #include <unistd.h>
 
 #include "config.h"
 #include "shared_data.h"
 #include "validation.h"
+#include "process_utils.h"
+
+namespace {
+    constexpr int MAX_TEST_VISITORS = 50;
+
+    bool launchGroup(const char* path, int count,
+                     std::vector<pid_t>& children) {
+        for (int i = 0; i < count; ++i) {
+            const pid_t pid = launchProcess(path);
+
+            if (pid == -1) {
+                return false;
+            }
+
+            children.push_back(pid);
+        }
+
+        return true;
+    }
+}
 
 int main(int argc, char* argv[]) {
     int capacity = Config::DEFAULT_CAPACITY;
@@ -36,6 +57,12 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (visitorCount > MAX_TEST_VISITORS) {
+        std::cerr << "Na etapie testowym limit zwiedzajacych wynosi "
+                  << MAX_TEST_VISITORS << ".\n";
+        return 1;
+    }
+
     MuseumState state {};
     state.capacity = capacity;
     state.admissionOpen = true;
@@ -55,5 +82,33 @@ int main(int argc, char* argv[]) {
     std::cout << "Minimalny wiek bez opiekuna: "
               << Config::MIN_UNACCOMPANIED_AGE << '\n';
     std::cout << "Planowana liczba procesow: " << plannedProcesses << '\n';
+    std::cout << std::flush;
+
+    std::vector<pid_t> children;
+    children.reserve(static_cast<std::size_t>(plannedProcesses - 1));
+
+    const bool startedAll =
+        launchGroup("./bin/cashier", Config::CASHIER_COUNT, children) &&
+        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, children) &&
+        launchGroup("./bin/visitor", visitorCount, children);
+
+    std::size_t successful = 0;
+    for (const pid_t pid : children) {
+        if (waitForProcess(pid)) {
+            ++successful;
+        }
+    }
+
+    std::cout << "[DYREKTOR] Utworzone procesy potomne: "
+              << children.size() << '\n';
+    std::cout << "[DYREKTOR] Poprawnie zakonczone procesy potomne: "
+              << successful << '\n';
+
+    if (!startedAll || successful != children.size()) {
+        std::cerr << "[DYREKTOR] Wystapil blad podczas uruchamiania symulacji.\n";
+        return 1;
+    }
+
+    std::cout << "[DYREKTOR] Wszystkie procesy zakonczone.\n";
     return 0;
 }
