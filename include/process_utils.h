@@ -8,7 +8,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-inline pid_t launchProcess(const char* path) {
+inline pid_t launchProcess(const char* path, const char* shmidArg) {
     const pid_t pid = fork();
 
     if (pid == -1) {
@@ -17,7 +17,7 @@ inline pid_t launchProcess(const char* path) {
     }
 
     if (pid == 0) {
-        execl(path, path, static_cast<char*>(nullptr));
+        execl(path, path, shmidArg, static_cast<char*>(nullptr));
         std::perror(path);
         _exit(127);
     }

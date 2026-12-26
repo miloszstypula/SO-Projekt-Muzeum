@@ -53,3 +53,14 @@ technicznych oraz osobny proces dla każdego zwiedzającego.
 Program należy uruchamiać z głównego katalogu repozytorium.
 
 Na obecnym etapie obowiązuje tymczasowy limit 50 zwiedzających.
+
+## Pamięć dzielona
+
+Proces dyrektora tworzy segment pamięci dzielonej System V,
+którego identyfikator przekazuje procesom potomnym.
+
+Na obecnym etapie procesy potomne mają dostęp wyłącznie do odczytu.
+Segment jest automatycznie usuwany po odłączeniu ostatniego procesu.
+
+Programy kasjera, technika i zwiedzającego wymagają identyfikatora
+segmentu przekazywanego przez dyrektora.

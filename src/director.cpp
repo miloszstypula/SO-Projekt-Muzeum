@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <iostream>
+#include <string>
 #include <vector>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -8,14 +9,15 @@
 #include "shared_data.h"
 #include "validation.h"
 #include "process_utils.h"
+#include "shared_memory.h"
 
 namespace {
     constexpr int MAX_TEST_VISITORS = 50;
 
-    bool launchGroup(const char* path, int count,
+    bool launchGroup(const char* path, int count, const char* shmidArg,
                      std::vector<pid_t>& children) {
         for (int i = 0; i < count; ++i) {
-            const pid_t pid = launchProcess(path);
+            const pid_t pid = launchProcess(path, shmidArg);
 
             if (pid == -1) {
                 return false;
@@ -63,15 +65,19 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    MuseumState state {};
-    state.capacity = capacity;
-    state.admissionOpen = true;
+    int shmid = -1;
+    MuseumState* state = createMuseumState(capacity, shmid);
+    if (state == nullptr) {
+        return 1;
+    }
+
+    const std::string shmidArg = std::to_string(shmid);
 
     std::cout << "Systemy Operacyjne - Temat 3: Muzeum\n";
     std::cout << "[DYREKTOR] PID: " << getpid() << '\n';
     std::cout << "[DYREKTOR] Uruchomiono program.\n";
     std::cout << "\nKonfiguracja muzeum:\n";
-    std::cout << "Pojemnosc muzeum: " << state.capacity << '\n';
+    std::cout << "Pojemnosc muzeum: " << state->capacity << '\n';
     std::cout << "Liczba zwiedzajacych: " << visitorCount << '\n';
     std::cout << "Liczba stanowisk kontroli: "
               << Config::CHECKPOINT_COUNT << '\n';
@@ -82,15 +88,16 @@ int main(int argc, char* argv[]) {
     std::cout << "Minimalny wiek bez opiekuna: "
               << Config::MIN_UNACCOMPANIED_AGE << '\n';
     std::cout << "Planowana liczba procesow: " << plannedProcesses << '\n';
+    std::cout << "[DYREKTOR] SHMID: " << shmid << '\n';
     std::cout << std::flush;
 
     std::vector<pid_t> children;
     children.reserve(static_cast<std::size_t>(plannedProcesses - 1));
 
     const bool startedAll =
-        launchGroup("./bin/cashier", Config::CASHIER_COUNT, children) &&
-        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, children) &&
-        launchGroup("./bin/visitor", visitorCount, children);
+        launchGroup("./bin/cashier", Config::CASHIER_COUNT, shmidArg.c_str(), children) &&
+        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, shmidArg.c_str(), children) &&
+        launchGroup("./bin/visitor", visitorCount, shmidArg.c_str(), children);
 
     std::size_t successful = 0;
     for (const pid_t pid : children) {
@@ -104,7 +111,12 @@ int main(int argc, char* argv[]) {
     std::cout << "[DYREKTOR] Poprawnie zakonczone procesy potomne: "
               << successful << '\n';
 
-    if (!startedAll || successful != children.size()) {
+    const bool detached = detachSharedMemory(state);
+    if (detached) {
+        std::cout << "[DYREKTOR] Odlaczono pamiec dzielona.\n";
+    }
+
+    if (!startedAll || successful != children.size() || !detached) {
         std::cerr << "[DYREKTOR] Wystapil blad podczas uruchamiania symulacji.\n";
         return 1;
     }

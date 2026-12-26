@@ -1,8 +1,5 @@
-#include <iostream>
-#include <unistd.h>
+#include "role_utils.h"
 
-int main() {
-    std::cout << "[TECHNIK] PID: " << getpid() << '\n';
-    std::cout << "[TECHNIK] Uruchomiono program.\n";
-    return 0;
+int main(int argc, char* argv[]) {
+    return runRoleReadOnly(argc, argv, "TECHNIK");
 }

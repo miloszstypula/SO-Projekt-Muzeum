@@ -33,3 +33,17 @@
   procesów niezerowym kodem wyjścia lub wskutek sygnału.
 - W przypadku błędu tworzenia procesu dyrektor oczekuje na
   zakończenie wcześniej utworzonych procesów.
+
+## Pamięć dzielona System V
+
+- Wspólny stan muzeum jest przechowywany w strukturze MuseumState.
+- Dyrektor tworzy segment za pomocą shmget() z kluczem IPC_PRIVATE
+  i uprawnieniami 0600.
+- Procesy przyłączają i odłączają pamięć za pomocą shmat() i shmdt().
+- Identyfikator segmentu jest przekazywany przez execl().
+- Procesy potomne korzystają na razie z flagi SHM_RDONLY.
+- Segment jest oznaczany do usunięcia za pomocą shmctl() i IPC_RMID
+  bezpośrednio po przyłączeniu przez dyrektora.
+- Zastosowano charakterystyczną dla Linuksa możliwość późniejszego
+  przyłączenia segmentu oznaczonego do usunięcia.
+- Kolejne instancje symulacji korzystają z niezależnych segmentów.
