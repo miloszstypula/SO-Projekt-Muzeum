@@ -59,8 +59,14 @@ Na obecnym etapie obowiązuje tymczasowy limit 50 zwiedzających.
 Proces dyrektora tworzy segment pamięci dzielonej System V,
 którego identyfikator przekazuje procesom potomnym.
 
-Na obecnym etapie procesy potomne mają dostęp wyłącznie do odczytu.
+Kasjer i technicy mają dostęp do odczytu, a zwiedzający również do zapisu.
 Segment jest automatycznie usuwany po odłączeniu ostatniego procesu.
 
-Programy kasjera, technika i zwiedzającego wymagają identyfikatora
-segmentu przekazywanego przez dyrektora.
+Programy kasjera, technika i zwiedzającego wymagają identyfikatorów
+segmentu pamięci oraz semafora przekazywanych przez dyrektora.
+
+## Semafory
+
+Dostęp do współdzielonych danych jest synchronizowany za pomocą
+semafora System V. Każdy zwiedzający otrzymuje unikalny numer rejestracji.
+Dyrektor usuwa semafor po zakończeniu procesów potomnych.

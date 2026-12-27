@@ -10,14 +10,16 @@
 #include "validation.h"
 #include "process_utils.h"
 #include "shared_memory.h"
+#include "semaphore_utils.h"
 
 namespace {
     constexpr int MAX_TEST_VISITORS = 50;
 
     bool launchGroup(const char* path, int count, const char* shmidArg,
+                     const char* semidArg,
                      std::vector<pid_t>& children) {
         for (int i = 0; i < count; ++i) {
-            const pid_t pid = launchProcess(path, shmidArg);
+            const pid_t pid = launchProcess(path, shmidArg, semidArg);
 
             if (pid == -1) {
                 return false;
@@ -65,6 +67,9 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    std::vector<pid_t> children;
+    children.reserve(static_cast<std::size_t>(plannedProcesses - 1));
+
     int shmid = -1;
     MuseumState* state = createMuseumState(capacity, shmid);
     if (state == nullptr) {
@@ -72,6 +77,14 @@ int main(int argc, char* argv[]) {
     }
 
     const std::string shmidArg = std::to_string(shmid);
+
+    const int semid = createMutexSemaphore();
+    if (semid == -1) {
+        detachSharedMemory(state);
+        return 1;
+    }
+
+    const std::string semidArg = std::to_string(semid);
 
     std::cout << "Systemy Operacyjne - Temat 3: Muzeum\n";
     std::cout << "[DYREKTOR] PID: " << getpid() << '\n';
@@ -89,15 +102,13 @@ int main(int argc, char* argv[]) {
               << Config::MIN_UNACCOMPANIED_AGE << '\n';
     std::cout << "Planowana liczba procesow: " << plannedProcesses << '\n';
     std::cout << "[DYREKTOR] SHMID: " << shmid << '\n';
+    std::cout << "[DYREKTOR] SEMID: " << semid << '\n';
     std::cout << std::flush;
 
-    std::vector<pid_t> children;
-    children.reserve(static_cast<std::size_t>(plannedProcesses - 1));
-
     const bool startedAll =
-        launchGroup("./bin/cashier", Config::CASHIER_COUNT, shmidArg.c_str(), children) &&
-        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, shmidArg.c_str(), children) &&
-        launchGroup("./bin/visitor", visitorCount, shmidArg.c_str(), children);
+        launchGroup("./bin/cashier", Config::CASHIER_COUNT, shmidArg.c_str(), semidArg.c_str(), children) &&
+        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, shmidArg.c_str(), semidArg.c_str(), children) &&
+        launchGroup("./bin/visitor", visitorCount, shmidArg.c_str(), semidArg.c_str(), children);
 
     std::size_t successful = 0;
     for (const pid_t pid : children) {
@@ -111,12 +122,22 @@ int main(int argc, char* argv[]) {
     std::cout << "[DYREKTOR] Poprawnie zakonczone procesy potomne: "
               << successful << '\n';
 
+    const int registered = state->registeredVisitors;
+    std::cout << "[DYREKTOR] Zarejestrowani zwiedzajacy: "
+              << registered << " / " << visitorCount << '\n';
+
+    const bool semaphoreRemoved = removeSemaphore(semid);
+    if (semaphoreRemoved) {
+        std::cout << "[DYREKTOR] Usunieto semafor.\n";
+    }
+
     const bool detached = detachSharedMemory(state);
     if (detached) {
         std::cout << "[DYREKTOR] Odlaczono pamiec dzielona.\n";
     }
 
-    if (!startedAll || successful != children.size() || !detached) {
+    if (!startedAll || successful != children.size() ||
+        registered != visitorCount || !semaphoreRemoved || !detached) {
         std::cerr << "[DYREKTOR] Wystapil blad podczas uruchamiania symulacji.\n";
         return 1;
     }

@@ -30,6 +30,7 @@ struct CheckpointState {
 struct MuseumState {
     int capacity;
     int insideCount;
+    int registeredVisitors;
     int soldTickets;
     int reservedTickets;
     int admittedCount;

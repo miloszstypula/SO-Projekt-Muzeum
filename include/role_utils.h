@@ -7,13 +7,17 @@
 #include <unistd.h>
 
 #include "shared_memory.h"
+#include "semaphore_utils.h"
 #include "validation.h"
 
-inline int runRoleReadOnly(int argc, char* argv[], const char* role) {
+inline int runRole(int argc, char* argv[], const char* role,
+                   bool registerVisitor) {
     int shmid = -1;
+    int semid = -1;
 
-    if (argc != 2 || !parseNonNegativeInt(argv[1], shmid)) {
-        std::cerr << "Uzycie: " << argv[0] << " shmid\n";
+    if (argc != 3 || !parseNonNegativeInt(argv[1], shmid) ||
+        !parseNonNegativeInt(argv[2], semid)) {
+        std::cerr << "Uzycie: " << argv[0] << " shmid semid\n";
         return 1;
     }
 
@@ -29,18 +33,59 @@ inline int runRoleReadOnly(int argc, char* argv[], const char* role) {
         return 1;
     }
 
-    const MuseumState* state = attachSharedMemory(shmid, SHM_RDONLY);
+    struct semid_ds semInfo {};
+    SemaphoreArgument arg {};
+    arg.buf = &semInfo;
+
+    if (semctl(semid, 0, IPC_STAT, arg) == -1) {
+        std::perror("semctl IPC_STAT");
+        return 1;
+    }
+
+    if (semInfo.sem_nsems != 1 || semInfo.sem_perm.uid != geteuid()) {
+        std::cerr << "Nieprawidlowy semafor muzeum.\n";
+        return 1;
+    }
+
+    MuseumState* state =
+        attachSharedMemory(shmid, registerVisitor ? 0 : SHM_RDONLY);
     if (state == nullptr) {
+        return 1;
+    }
+
+    if (!lockMutex(semid)) {
+        detachSharedMemory(state);
+        return 1;
+    }
+
+    if (registerVisitor) {
+        ++state->registeredVisitors;
+    }
+
+    const int capacity = state->capacity;
+    const int registered = state->registeredVisitors;
+
+    const bool unlocked = unlockMutex(semid);
+    const bool detached = detachSharedMemory(state);
+
+    if (!unlocked || !detached) {
         return 1;
     }
 
     std::ostringstream message;
     message << '[' << role << "] PID: " << getpid()
             << ", SHMID: " << shmid
-            << ", Pojemnosc muzeum: " << state->capacity << '\n';
+            << ", SEMID: " << semid
+            << ", Pojemnosc muzeum: " << capacity;
+
+    if (registerVisitor) {
+        message << ", Nr rejestracji: " << registered;
+    }
+
+    message << '\n';
     std::cout << message.str() << std::flush;
 
-    return detachSharedMemory(state) ? 0 : 1;
+    return 0;
 }
 
 #endif

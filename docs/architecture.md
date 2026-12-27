@@ -41,9 +41,20 @@
   i uprawnieniami 0600.
 - Procesy przyłączają i odłączają pamięć za pomocą shmat() i shmdt().
 - Identyfikator segmentu jest przekazywany przez execl().
-- Procesy potomne korzystają na razie z flagi SHM_RDONLY.
+- Kasjer i technicy korzystają z SHM_RDONLY, a zwiedzający mają
+  dostęp do odczytu i zapisu.
 - Segment jest oznaczany do usunięcia za pomocą shmctl() i IPC_RMID
   bezpośrednio po przyłączeniu przez dyrektora.
 - Zastosowano charakterystyczną dla Linuksa możliwość późniejszego
   przyłączenia segmentu oznaczonego do usunięcia.
 - Kolejne instancje symulacji korzystają z niezależnych segmentów.
+
+## Semafory System V
+
+- Dyrektor tworzy semafor za pomocą semget() z uprawnieniami 0600.
+- Semafor jest inicjalizowany wartością 1 za pomocą semctl().
+- Funkcja semop() zapewnia wzajemne wykluczanie bez aktywnego oczekiwania.
+- Flaga SEM_UNDO umożliwia zwolnienie blokady po zakończeniu procesu.
+- Zwiedzający aktualizują wspólny licznik rejestracji w sekcji krytycznej.
+- Dyrektor usuwa semafor za pomocą semctl() i IPC_RMID po odebraniu
+  statusów procesów potomnych.
