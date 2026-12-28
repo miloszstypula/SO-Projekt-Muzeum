@@ -63,10 +63,18 @@ Kasjer i technicy mają dostęp do odczytu, a zwiedzający również do zapisu.
 Segment jest automatycznie usuwany po odłączeniu ostatniego procesu.
 
 Programy kasjera, technika i zwiedzającego wymagają identyfikatorów
-segmentu pamięci oraz semafora przekazywanych przez dyrektora.
+segmentu pamięci, semafora oraz kolejki komunikatów
+przekazywanych przez dyrektora.
 
 ## Semafory
 
 Dostęp do współdzielonych danych jest synchronizowany za pomocą
 semafora System V. Każdy zwiedzający otrzymuje unikalny numer rejestracji.
 Dyrektor usuwa semafor po zakończeniu procesów potomnych.
+
+## Kolejki komunikatów
+
+Każda instancja symulacji korzysta z niezależnej kolejki komunikatów
+System V. Zwiedzający przesyłają dyrektorowi swój PID oraz numer
+rejestracji. Dyrektor weryfikuje kompletność i unikalność komunikatów
+oraz usuwa kolejkę po zakończeniu procesów potomnych.

@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <iostream>
+#include <set>
 #include <string>
 #include <vector>
 #include <sys/resource.h>
@@ -11,15 +12,64 @@
 #include "process_utils.h"
 #include "shared_memory.h"
 #include "semaphore_utils.h"
+#include "message_queue.h"
 
 namespace {
     constexpr int MAX_TEST_VISITORS = 50;
 
+    bool receiveRegistrations(
+        int msgid, const std::vector<pid_t>& children,
+        int visitorCount, int& received) {
+
+        constexpr std::size_t staffCount =
+            Config::CASHIER_COUNT + Config::CHECKPOINT_COUNT;
+
+        std::set<pid_t> pendingVisitors;
+
+        for (std::size_t i = staffCount; i < children.size(); ++i) {
+            pendingVisitors.insert(children[i]);
+        }
+
+        std::vector<bool> seenNumbers(
+            static_cast<std::size_t>(visitorCount) + 1, false);
+
+        received = 0;
+
+        while (true) {
+            MuseumMessage message {};
+
+            const ReceiveResult result =
+                receiveMessage(msgid, message, 0, IPC_NOWAIT);
+
+            if (result == ReceiveResult::Empty) {
+                return pendingVisitors.empty() &&
+                       received == visitorCount;
+            }
+
+            if (result == ReceiveResult::Error) {
+                return false;
+            }
+
+            const int number = message.payload.value;
+
+            if (message.type != MessageType::VISITOR_REGISTRATION ||
+                number < 1 || number > visitorCount ||
+                seenNumbers[number] ||
+                pendingVisitors.erase(message.payload.senderPid) != 1) {
+                std::cerr << "Nieprawidlowy komunikat rejestracji.\n";
+                return false;
+            }
+
+            seenNumbers[number] = true;
+            ++received;
+        }
+    }
+
     bool launchGroup(const char* path, int count, const char* shmidArg,
-                     const char* semidArg,
+                     const char* semidArg, const char* msgidArg,
                      std::vector<pid_t>& children) {
         for (int i = 0; i < count; ++i) {
-            const pid_t pid = launchProcess(path, shmidArg, semidArg);
+            const pid_t pid = launchProcess(path, shmidArg, semidArg, msgidArg);
 
             if (pid == -1) {
                 return false;
@@ -86,6 +136,16 @@ int main(int argc, char* argv[]) {
 
     const std::string semidArg = std::to_string(semid);
 
+    const int msgid = createMessageQueue();
+
+    if (msgid == -1) {
+        removeSemaphore(semid);
+        detachSharedMemory(state);
+        return 1;
+    }
+
+    const std::string msgidArg = std::to_string(msgid);
+
     std::cout << "Systemy Operacyjne - Temat 3: Muzeum\n";
     std::cout << "[DYREKTOR] PID: " << getpid() << '\n';
     std::cout << "[DYREKTOR] Uruchomiono program.\n";
@@ -103,12 +163,13 @@ int main(int argc, char* argv[]) {
     std::cout << "Planowana liczba procesow: " << plannedProcesses << '\n';
     std::cout << "[DYREKTOR] SHMID: " << shmid << '\n';
     std::cout << "[DYREKTOR] SEMID: " << semid << '\n';
+    std::cout << "[DYREKTOR] MSGID: " << msgid << '\n';
     std::cout << std::flush;
 
     const bool startedAll =
-        launchGroup("./bin/cashier", Config::CASHIER_COUNT, shmidArg.c_str(), semidArg.c_str(), children) &&
-        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, shmidArg.c_str(), semidArg.c_str(), children) &&
-        launchGroup("./bin/visitor", visitorCount, shmidArg.c_str(), semidArg.c_str(), children);
+        launchGroup("./bin/cashier", Config::CASHIER_COUNT, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), children) &&
+        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), children) &&
+        launchGroup("./bin/visitor", visitorCount, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), children);
 
     std::size_t successful = 0;
     for (const pid_t pid : children) {
@@ -126,6 +187,20 @@ int main(int argc, char* argv[]) {
     std::cout << "[DYREKTOR] Zarejestrowani zwiedzajacy: "
               << registered << " / " << visitorCount << '\n';
 
+    int received = 0;
+
+    const bool messagesValid =
+        receiveRegistrations(msgid, children, visitorCount, received);
+
+    std::cout << "[DYREKTOR] Odebrane komunikaty rejestracji: "
+              << received << " / " << visitorCount << '\n';
+
+    const bool queueRemoved = removeMessageQueue(msgid);
+
+    if (queueRemoved) {
+        std::cout << "[DYREKTOR] Usunieto kolejke komunikatow.\n";
+    }
+
     const bool semaphoreRemoved = removeSemaphore(semid);
     if (semaphoreRemoved) {
         std::cout << "[DYREKTOR] Usunieto semafor.\n";
@@ -137,7 +212,9 @@ int main(int argc, char* argv[]) {
     }
 
     if (!startedAll || successful != children.size() ||
-        registered != visitorCount || !semaphoreRemoved || !detached) {
+        registered != visitorCount || received != registered ||
+        !messagesValid || !queueRemoved ||
+        !semaphoreRemoved || !detached) {
         std::cerr << "[DYREKTOR] Wystapil blad podczas uruchamiania symulacji.\n";
         return 1;
     }

@@ -58,3 +58,18 @@
 - Zwiedzający aktualizują wspólny licznik rejestracji w sekcji krytycznej.
 - Dyrektor usuwa semafor za pomocą semctl() i IPC_RMID po odebraniu
   statusów procesów potomnych.
+
+## Kolejki komunikatów System V
+
+- Dyrektor tworzy kolejkę za pomocą msgget() z IPC_PRIVATE
+  oraz uprawnieniami 0600.
+- Identyfikator kolejki jest przekazywany procesom potomnym przez execl().
+- Komunikat zawiera typ, PID nadawcy oraz przesyłaną wartość.
+- Zwiedzający przesyłają potwierdzenia rejestracji za pomocą msgsnd().
+- Dyrektor odbiera komunikaty za pomocą msgrcv() po zakończeniu
+  procesów potomnych.
+- Zastosowanie IPC_NOWAIT zapobiega blokowaniu operacji na kolejce.
+- Weryfikowane są typy komunikatów, PID nadawców oraz unikalność
+  i zakres numerów rejestracji.
+- Kolejka jest usuwana przez msgctl() z IPC_RMID również w przypadku
+  wykrycia błędów podczas działania procesów potomnych.

@@ -8,16 +8,19 @@
 
 #include "shared_memory.h"
 #include "semaphore_utils.h"
+#include "message_queue.h"
 #include "validation.h"
 
 inline int runRole(int argc, char* argv[], const char* role,
                    bool registerVisitor) {
     int shmid = -1;
     int semid = -1;
+    int msgid = -1;
 
-    if (argc != 3 || !parseNonNegativeInt(argv[1], shmid) ||
-        !parseNonNegativeInt(argv[2], semid)) {
-        std::cerr << "Uzycie: " << argv[0] << " shmid semid\n";
+    if (argc != 4 || !parseNonNegativeInt(argv[1], shmid) ||
+        !parseNonNegativeInt(argv[2], semid) ||
+        !parseNonNegativeInt(argv[3], msgid)) {
+        std::cerr << "Uzycie: " << argv[0] << " shmid semid msgid\n";
         return 1;
     }
 
@@ -47,6 +50,19 @@ inline int runRole(int argc, char* argv[], const char* role,
         return 1;
     }
 
+    struct msqid_ds queueInfo {};
+
+    if (msgctl(msgid, IPC_STAT, &queueInfo) == -1) {
+        std::perror("msgctl IPC_STAT");
+        return 1;
+    }
+
+    if (queueInfo.msg_perm.uid != geteuid() ||
+        (queueInfo.msg_perm.mode & 0777) != 0600) {
+        std::cerr << "Nieprawidlowa kolejka komunikatow muzeum.\n";
+        return 1;
+    }
+
     MuseumState* state =
         attachSharedMemory(shmid, registerVisitor ? 0 : SHM_RDONLY);
     if (state == nullptr) {
@@ -72,10 +88,22 @@ inline int runRole(int argc, char* argv[], const char* role,
         return 1;
     }
 
+    if (registerVisitor) {
+        const MuseumMessage registration {
+            MessageType::VISITOR_REGISTRATION,
+            {getpid(), registered}
+        };
+
+        if (!sendMessage(msgid, registration, IPC_NOWAIT)) {
+            return 1;
+        }
+    }
+
     std::ostringstream message;
     message << '[' << role << "] PID: " << getpid()
             << ", SHMID: " << shmid
             << ", SEMID: " << semid
+            << ", MSGID: " << msgid
             << ", Pojemnosc muzeum: " << capacity;
 
     if (registerVisitor) {
