@@ -8,6 +8,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "signal_utils.h"
+
 inline pid_t launchProcess(const char* path, const char* shmidArg, const char* semidArg, const char* msgidArg) {
     const pid_t pid = fork();
 
@@ -17,6 +19,10 @@ inline pid_t launchProcess(const char* path, const char* shmidArg, const char* s
     }
 
     if (pid == 0) {
+        if (!SimulationSignals::resetChildSignals()) {
+            _exit(126);
+        }
+
         execl(path, path, shmidArg, semidArg, msgidArg, static_cast<char*>(nullptr));
         std::perror(path);
         _exit(127);

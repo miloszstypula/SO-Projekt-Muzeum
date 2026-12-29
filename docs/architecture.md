@@ -73,3 +73,23 @@
   i zakres numerów rejestracji.
 - Kolejka jest usuwana przez msgctl() z IPC_RMID również w przypadku
   wykrycia błędów podczas działania procesów potomnych.
+
+## Obsługa sygnałów i zakończenie symulacji
+
+- Dyrektor konfiguruje obsługę SIGINT, SIGTERM i SIGCHLD
+  za pomocą sigaction() przed utworzeniem zasobów IPC.
+- Funkcje obsługi sygnałów ustawiają wyłącznie flagi typu
+  volatile sig_atomic_t.
+- Funkcje sigprocmask() i sigpending() umożliwiają kontrolowanie
+  dostarczania i wykrywanie oczekujących sygnałów.
+- Procesy potomne przywracają domyślną obsługę sygnałów
+  przed wywołaniem execl().
+- Dyrektor odbiera statusy procesów przez waitpid() z WNOHANG.
+- Funkcje sigsuspend() i pselect() umożliwiają oczekiwanie
+  bez aktywnego sprawdzania stanu procesów.
+- W przypadku przerwania symulacji lub błędu dyrektor wysyła
+  SIGTERM do nieodebranych procesów potomnych.
+- Po upływie dwóch sekund pozostałe procesy otrzymują SIGKILL.
+- Zasoby IPC są usuwane po zakończeniu procesów potomnych.
+- Przerwanie sygnałem SIGINT skutkuje kodem wyjścia 130,
+  a sygnałem SIGTERM kodem 143, o ile sprzątanie IPC przebiegło poprawnie.

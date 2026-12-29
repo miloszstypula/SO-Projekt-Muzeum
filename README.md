@@ -78,3 +78,15 @@ Każda instancja symulacji korzysta z niezależnej kolejki komunikatów
 System V. Zwiedzający przesyłają dyrektorowi swój PID oraz numer
 rejestracji. Dyrektor weryfikuje kompletność i unikalność komunikatów
 oraz usuwa kolejkę po zakończeniu procesów potomnych.
+
+## Zakończenie symulacji
+
+Dyrektor obsługuje sygnały SIGINT (Ctrl+C) oraz SIGTERM.
+W przypadku przerwania symulacji lub wykrycia błędu procesu
+potomnego zatrzymuje pozostałe procesy i usuwa zasoby IPC.
+
+Jeżeli proces potomny nie zakończy się w ciągu dwóch sekund
+od wysłania SIGTERM, dyrektor wysyła do niego SIGKILL.
+
+Obsługa nie obejmuje wymuszonego zakończenia samego dyrektora
+sygnałem SIGKILL, którego program nie może przechwycić.

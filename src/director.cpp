@@ -1,9 +1,11 @@
+#include <chrono>
 #include <cstdio>
 #include <iostream>
 #include <set>
 #include <string>
 #include <vector>
 #include <sys/resource.h>
+#include <sys/select.h>
 #include <unistd.h>
 
 #include "config.h"
@@ -13,6 +15,7 @@
 #include "shared_memory.h"
 #include "semaphore_utils.h"
 #include "message_queue.h"
+#include "signal_utils.h"
 
 namespace {
     constexpr int MAX_TEST_VISITORS = 50;
@@ -65,10 +68,143 @@ namespace {
         }
     }
 
+    bool signalChildren(const std::set<pid_t>& pending,
+                        int signum) {
+        bool ok = true;
+
+        for (const pid_t pid : pending) {
+            if (kill(pid, signum) == -1 && errno != ESRCH) {
+                std::perror("kill");
+                ok = false;
+            }
+        }
+
+        return ok;
+    }
+
+    bool waitForChildren(const std::vector<pid_t>& children,
+                         const sigset_t& waitMask, bool startedAll,
+                         std::size_t& successful) {
+        using namespace SimulationSignals;
+        using Clock = std::chrono::steady_clock;
+
+        std::set<pid_t> pending(children.begin(), children.end());
+
+        bool ok = startedAll;
+        bool stopping = false;
+        bool forced = false;
+
+        Clock::time_point deadline {};
+
+        while (!pending.empty()) {
+            if (!observePendingTermination()) {
+                ok = false;
+            }
+
+            if (!stopping && (!ok || terminationSignal != 0)) {
+                stopping = true;
+
+                std::cout
+                    << "[DYREKTOR] Zatrzymywanie procesow potomnych.\n";
+
+                if (!signalChildren(pending, SIGTERM)) {
+                    ok = false;
+                }
+
+                deadline = Clock::now() + std::chrono::seconds(2);
+            }
+
+            if (stopping && !forced && Clock::now() >= deadline) {
+                forced = true;
+
+                std::cout
+                    << "[DYREKTOR] Wymuszone zakonczenie procesow.\n";
+
+                if (!signalChildren(pending, SIGKILL)) {
+                    ok = false;
+                }
+            }
+
+            int status = 0;
+            pid_t pid;
+
+            do {
+                pid = waitpid(-1, &status, forced ? 0 : WNOHANG);
+            } while (pid == -1 && errno == EINTR);
+
+            if (pid == -1) {
+                std::perror("waitpid");
+                return false;
+            }
+
+            if (pid > 0) {
+                if (pending.erase(pid) != 1) {
+                    std::cerr << "Nieznany proces potomny.\n";
+                    ok = false;
+                    continue;
+                }
+
+                if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+                    ++successful;
+                } else {
+                    ok = false;
+
+                    if (WIFEXITED(status)) {
+                        std::cerr << "Proces " << pid
+                                  << " zakonczyl sie kodem "
+                                  << WEXITSTATUS(status) << '\n';
+                    } else if (WIFSIGNALED(status)) {
+                        std::cerr << "Proces " << pid
+                                  << " zakonczony sygnalem "
+                                  << WTERMSIG(status) << '\n';
+                    }
+                }
+
+                continue;
+            }
+
+            if (!stopping) {
+                if (!suspendForSignal(waitMask)) {
+                    ok = false;
+                }
+            } else {
+                const auto remaining =
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        deadline - Clock::now());
+
+                if (remaining.count() <= 0) {
+                    continue;
+                }
+
+                struct timespec timeout {
+                    static_cast<time_t>(
+                        remaining.count() / 1000000000LL),
+                    static_cast<long>(
+                        remaining.count() % 1000000000LL)
+                };
+
+                if (pselect(0, nullptr, nullptr, nullptr,
+                            &timeout, &waitMask) == -1 &&
+                    errno != EINTR) {
+                    std::perror("pselect");
+                    ok = false;
+                    deadline = Clock::now();
+                }
+            }
+        }
+
+        return ok;
+    }
+
     bool launchGroup(const char* path, int count, const char* shmidArg,
                      const char* semidArg, const char* msgidArg,
                      std::vector<pid_t>& children) {
         for (int i = 0; i < count; ++i) {
+            if (!SimulationSignals::observePendingTermination() ||
+                SimulationSignals::terminationSignal != 0) {
+                return false;
+            }
+
             const pid_t pid = launchProcess(path, shmidArg, semidArg, msgidArg);
 
             if (pid == -1) {
@@ -114,6 +250,12 @@ int main(int argc, char* argv[]) {
     if (visitorCount > MAX_TEST_VISITORS) {
         std::cerr << "Na etapie testowym limit zwiedzajacych wynosi "
                   << MAX_TEST_VISITORS << ".\n";
+        return 1;
+    }
+
+    sigset_t waitMask {};
+
+    if (!SimulationSignals::initializeDirectorSignals(waitMask)) {
         return 1;
     }
 
@@ -172,11 +314,9 @@ int main(int argc, char* argv[]) {
         launchGroup("./bin/visitor", visitorCount, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), children);
 
     std::size_t successful = 0;
-    for (const pid_t pid : children) {
-        if (waitForProcess(pid)) {
-            ++successful;
-        }
-    }
+
+    const bool childrenOk =
+        waitForChildren(children, waitMask, startedAll, successful);
 
     std::cout << "[DYREKTOR] Utworzone procesy potomne: "
               << children.size() << '\n';
@@ -211,7 +351,22 @@ int main(int argc, char* argv[]) {
         std::cout << "[DYREKTOR] Odlaczono pamiec dzielona.\n";
     }
 
-    if (!startedAll || successful != children.size() ||
+    const bool signalStateValid =
+        SimulationSignals::observePendingTermination();
+
+    if (SimulationSignals::terminationSignal != 0) {
+        std::cout << "[DYREKTOR] Przerwano symulacje sygnalem: "
+                  << SimulationSignals::terminationSignal << '\n';
+
+        if (!queueRemoved || !semaphoreRemoved || !detached) {
+            return 1;
+        }
+
+        return 128 + SimulationSignals::terminationSignal;
+    }
+
+    if (!signalStateValid || !childrenOk || !startedAll ||
+        successful != children.size() ||
         registered != visitorCount || received != registered ||
         !messagesValid || !queueRemoved ||
         !semaphoreRemoved || !detached) {
