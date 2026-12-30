@@ -10,7 +10,7 @@
 
 #include "signal_utils.h"
 
-inline pid_t launchProcess(const char* path, const char* shmidArg, const char* semidArg, const char* msgidArg) {
+inline pid_t launchProcess(const char* path, const char* shmidArg, const char* semidArg, const char* msgidArg, const char* logPath) {
     const pid_t pid = fork();
 
     if (pid == -1) {
@@ -23,7 +23,7 @@ inline pid_t launchProcess(const char* path, const char* shmidArg, const char* s
             _exit(126);
         }
 
-        execl(path, path, shmidArg, semidArg, msgidArg, static_cast<char*>(nullptr));
+        execl(path, path, shmidArg, semidArg, msgidArg, logPath, static_cast<char*>(nullptr));
         std::perror(path);
         _exit(127);
     }

@@ -16,9 +16,21 @@
 #include "semaphore_utils.h"
 #include "message_queue.h"
 #include "signal_utils.h"
+#include "log_utils.h"
 
 namespace {
     constexpr int MAX_TEST_VISITORS = 50;
+
+    struct DirectorLogger {
+        const std::string& path;
+        bool ok = true;
+
+        void write(const std::string& event) {
+            if (ok && !appendLog(path, "DYREKTOR", event)) {
+                ok = false;
+            }
+        }
+    };
 
     bool receiveRegistrations(
         int msgid, const std::vector<pid_t>& children,
@@ -84,20 +96,20 @@ namespace {
 
     bool waitForChildren(const std::vector<pid_t>& children,
                          const sigset_t& waitMask, bool startedAll,
-                         std::size_t& successful) {
+                         std::size_t& successful, DirectorLogger& logger) {
         using namespace SimulationSignals;
         using Clock = std::chrono::steady_clock;
 
         std::set<pid_t> pending(children.begin(), children.end());
 
-        bool ok = startedAll;
+        bool ok = startedAll && logger.ok;
         bool stopping = false;
         bool forced = false;
 
         Clock::time_point deadline {};
 
         while (!pending.empty()) {
-            if (!observePendingTermination()) {
+            if (!observePendingTermination() || !logger.ok) {
                 ok = false;
             }
 
@@ -106,6 +118,8 @@ namespace {
 
                 std::cout
                     << "[DYREKTOR] Zatrzymywanie procesow potomnych.\n";
+
+                logger.write("Zatrzymywanie procesow potomnych.");
 
                 if (!signalChildren(pending, SIGTERM)) {
                     ok = false;
@@ -119,6 +133,8 @@ namespace {
 
                 std::cout
                     << "[DYREKTOR] Wymuszone zakonczenie procesow.\n";
+
+                logger.write("Wymuszone zakonczenie procesow.");
 
                 if (!signalChildren(pending, SIGKILL)) {
                     ok = false;
@@ -143,6 +159,19 @@ namespace {
                     ok = false;
                     continue;
                 }
+
+                std::string statusEvent =
+                    "Proces " + std::to_string(pid);
+
+                if (WIFEXITED(status)) {
+                    statusEvent += " zakonczyl sie kodem " +
+                        std::to_string(WEXITSTATUS(status));
+                } else if (WIFSIGNALED(status)) {
+                    statusEvent += " zakonczony sygnalem " +
+                        std::to_string(WTERMSIG(status));
+                }
+
+                logger.write(statusEvent);
 
                 if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
                     ++successful;
@@ -198,6 +227,7 @@ namespace {
 
     bool launchGroup(const char* path, int count, const char* shmidArg,
                      const char* semidArg, const char* msgidArg,
+                     DirectorLogger& logger,
                      std::vector<pid_t>& children) {
         for (int i = 0; i < count; ++i) {
             if (!SimulationSignals::observePendingTermination() ||
@@ -205,13 +235,23 @@ namespace {
                 return false;
             }
 
-            const pid_t pid = launchProcess(path, shmidArg, semidArg, msgidArg);
+            const pid_t pid = launchProcess(path, shmidArg, semidArg, msgidArg,
+                              logger.path.c_str());
 
             if (pid == -1) {
+                logger.write("Blad tworzenia procesu potomnego.");
                 return false;
             }
 
             children.push_back(pid);
+
+            logger.write(
+                "Uruchomiono proces: " + std::string(path) +
+                ", PID: " + std::to_string(pid));
+
+            if (!logger.ok) {
+                return false;
+            }
         }
 
         return true;
@@ -262,9 +302,26 @@ int main(int argc, char* argv[]) {
     std::vector<pid_t> children;
     children.reserve(static_cast<std::size_t>(plannedProcesses - 1));
 
+    std::string logPath;
+
+    if (!createLogFile("logs", logPath)) {
+        return 1;
+    }
+
+    DirectorLogger logger {logPath};
+
+    logger.write("Uruchomiono program.");
+
+    if (!logger.ok) {
+        return 1;
+    }
+
+    std::cout << "[DYREKTOR] LOG: " << logPath << std::endl;
+
     int shmid = -1;
     MuseumState* state = createMuseumState(capacity, shmid);
     if (state == nullptr) {
+        logger.write("Blad tworzenia pamieci dzielonej.");
         return 1;
     }
 
@@ -272,6 +329,7 @@ int main(int argc, char* argv[]) {
 
     const int semid = createMutexSemaphore();
     if (semid == -1) {
+        logger.write("Blad tworzenia semafora.");
         detachSharedMemory(state);
         return 1;
     }
@@ -281,6 +339,7 @@ int main(int argc, char* argv[]) {
     const int msgid = createMessageQueue();
 
     if (msgid == -1) {
+        logger.write("Blad tworzenia kolejki komunikatow.");
         removeSemaphore(semid);
         detachSharedMemory(state);
         return 1;
@@ -308,15 +367,24 @@ int main(int argc, char* argv[]) {
     std::cout << "[DYREKTOR] MSGID: " << msgid << '\n';
     std::cout << std::flush;
 
-    const bool startedAll =
-        launchGroup("./bin/cashier", Config::CASHIER_COUNT, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), children) &&
-        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), children) &&
-        launchGroup("./bin/visitor", visitorCount, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), children);
+    logger.write(
+        "Konfiguracja: pojemnosc " + std::to_string(capacity) +
+        ", zwiedzajacy: " + std::to_string(visitorCount));
+
+    logger.write(
+        "Utworzono IPC: SHMID: " + std::to_string(shmid) +
+        ", SEMID: " + std::to_string(semid) +
+        ", MSGID: " + std::to_string(msgid));
+
+    const bool startedAll = logger.ok &&
+        launchGroup("./bin/cashier", Config::CASHIER_COUNT, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), logger, children) &&
+        launchGroup("./bin/technician", Config::CHECKPOINT_COUNT, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), logger, children) &&
+        launchGroup("./bin/visitor", visitorCount, shmidArg.c_str(), semidArg.c_str(), msgidArg.c_str(), logger, children);
 
     std::size_t successful = 0;
 
     const bool childrenOk =
-        waitForChildren(children, waitMask, startedAll, successful);
+        waitForChildren(children, waitMask, startedAll, successful, logger);
 
     std::cout << "[DYREKTOR] Utworzone procesy potomne: "
               << children.size() << '\n';
@@ -327,6 +395,19 @@ int main(int argc, char* argv[]) {
     std::cout << "[DYREKTOR] Zarejestrowani zwiedzajacy: "
               << registered << " / " << visitorCount << '\n';
 
+    logger.write(
+        "Utworzone procesy potomne: " +
+        std::to_string(children.size()));
+
+    logger.write(
+        "Poprawnie zakonczone procesy potomne: " +
+        std::to_string(successful));
+
+    logger.write(
+        "Zarejestrowani zwiedzajacy: " +
+        std::to_string(registered) + " / " +
+        std::to_string(visitorCount));
+
     int received = 0;
 
     const bool messagesValid =
@@ -335,18 +416,39 @@ int main(int argc, char* argv[]) {
     std::cout << "[DYREKTOR] Odebrane komunikaty rejestracji: "
               << received << " / " << visitorCount << '\n';
 
+    logger.write(
+        "Odebrane komunikaty rejestracji: " +
+        std::to_string(received) + " / " +
+        std::to_string(visitorCount));
+
+    if (!messagesValid) {
+        logger.write("Niepelne lub niepoprawne komunikaty rejestracji.");
+    }
+
     const bool queueRemoved = removeMessageQueue(msgid);
+
+    logger.write(queueRemoved ?
+        "Usunieto kolejke komunikatow." :
+        "Blad usuwania kolejki komunikatow.");
 
     if (queueRemoved) {
         std::cout << "[DYREKTOR] Usunieto kolejke komunikatow.\n";
     }
 
     const bool semaphoreRemoved = removeSemaphore(semid);
+
+    logger.write(semaphoreRemoved ?
+        "Usunieto semafor." :
+        "Blad usuwania semafora.");
     if (semaphoreRemoved) {
         std::cout << "[DYREKTOR] Usunieto semafor.\n";
     }
 
     const bool detached = detachSharedMemory(state);
+
+    logger.write(detached ?
+        "Odlaczono pamiec dzielona." :
+        "Blad odlaczania pamieci dzielonej.");
     if (detached) {
         std::cout << "[DYREKTOR] Odlaczono pamiec dzielona.\n";
     }
@@ -355,22 +457,32 @@ int main(int argc, char* argv[]) {
         SimulationSignals::observePendingTermination();
 
     if (SimulationSignals::terminationSignal != 0) {
+        logger.write(
+            "Przerwano symulacje sygnalem: " +
+            std::to_string(SimulationSignals::terminationSignal));
         std::cout << "[DYREKTOR] Przerwano symulacje sygnalem: "
                   << SimulationSignals::terminationSignal << '\n';
 
-        if (!queueRemoved || !semaphoreRemoved || !detached) {
+        if (!queueRemoved || !semaphoreRemoved || !detached || !logger.ok) {
             return 1;
         }
 
         return 128 + SimulationSignals::terminationSignal;
     }
 
-    if (!signalStateValid || !childrenOk || !startedAll ||
+    if (!signalStateValid || !logger.ok || !childrenOk || !startedAll ||
         successful != children.size() ||
         registered != visitorCount || received != registered ||
         !messagesValid || !queueRemoved ||
         !semaphoreRemoved || !detached) {
+        logger.write("Wystapil blad podczas uruchamiania symulacji.");
         std::cerr << "[DYREKTOR] Wystapil blad podczas uruchamiania symulacji.\n";
+        return 1;
+    }
+
+    logger.write("Wszystkie procesy zakonczone.");
+
+    if (!logger.ok) {
         return 1;
     }
 

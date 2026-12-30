@@ -93,3 +93,21 @@
 - Zasoby IPC są usuwane po zakończeniu procesów potomnych.
 - Przerwanie sygnałem SIGINT skutkuje kodem wyjścia 130,
   a sygnałem SIGTERM kodem 143, o ile sprzątanie IPC przebiegło poprawnie.
+
+## System logowania zdarzeń
+
+- Dyrektor tworzy katalog logs/ z uprawnieniami 0700,
+  a unikalny plik dziennika za pomocą mkstemps().
+- Pliki dzienników mają uprawnienia 0600.
+- Ścieżka dziennika jest przekazywana wszystkim procesom
+  potomnym przez execl().
+- Procesy otwierają plik za pomocą open() z O_APPEND.
+- Blokada fcntl() z F_SETLKW synchronizuje równoczesny zapis.
+- Zamknięcie deskryptora zwalnia blokadę pliku.
+- Funkcje clock_gettime() i gmtime_r() umożliwiają zapis
+  znaczników czasu UTC z dokładnością do milisekund.
+- Rejestrowane są uruchomienia procesów, rejestracje,
+  statusy zakończenia, błędy i usuwanie zasobów IPC.
+- Błąd logowania nie pomija procedury sprzątania zasobów IPC.
+- W przypadku utraty możliwości zapisu dziennik może być
+  niekompletny, a informacje o błędzie trafiają na stderr.

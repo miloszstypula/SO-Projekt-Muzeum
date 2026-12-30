@@ -63,8 +63,8 @@ Kasjer i technicy mają dostęp do odczytu, a zwiedzający również do zapisu.
 Segment jest automatycznie usuwany po odłączeniu ostatniego procesu.
 
 Programy kasjera, technika i zwiedzającego wymagają identyfikatorów
-segmentu pamięci, semafora oraz kolejki komunikatów
-przekazywanych przez dyrektora.
+segmentu pamięci, semafora i kolejki komunikatów oraz ścieżki
+pliku dziennika przekazywanych przez dyrektora.
 
 ## Semafory
 
@@ -90,3 +90,17 @@ od wysłania SIGTERM, dyrektor wysyła do niego SIGKILL.
 
 Obsługa nie obejmuje wymuszonego zakończenia samego dyrektora
 sygnałem SIGKILL, którego program nie może przechwycić.
+
+## Logowanie zdarzeń
+
+Każde uruchomienie symulacji tworzy niezależny plik tekstowy
+w katalogu logs/. Ścieżka pliku jest wyświetlana przez dyrektora.
+
+Wpisy zawierają czas UTC z dokładnością do milisekund,
+nazwę roli, PID procesu oraz opis zdarzenia.
+
+Logi pozostają dostępne po zakończeniu symulacji.
+Katalog logs/ jest pomijany przez Git.
+
+Błąd zapisu do dziennika powoduje zakończenie symulacji
+z kodem błędu i wykonanie procedury usuwania zasobów IPC.

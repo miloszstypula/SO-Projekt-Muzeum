@@ -9,6 +9,7 @@
 #include "shared_memory.h"
 #include "semaphore_utils.h"
 #include "message_queue.h"
+#include "log_utils.h"
 #include "validation.h"
 
 inline int runRole(int argc, char* argv[], const char* role,
@@ -17,10 +18,11 @@ inline int runRole(int argc, char* argv[], const char* role,
     int semid = -1;
     int msgid = -1;
 
-    if (argc != 4 || !parseNonNegativeInt(argv[1], shmid) ||
+    if (argc != 5 || !parseNonNegativeInt(argv[1], shmid) ||
         !parseNonNegativeInt(argv[2], semid) ||
-        !parseNonNegativeInt(argv[3], msgid)) {
-        std::cerr << "Uzycie: " << argv[0] << " shmid semid msgid\n";
+        !parseNonNegativeInt(argv[3], msgid) ||
+        argv[4][0] == '\0') {
+        std::cerr << "Uzycie: " << argv[0] << " shmid semid msgid log_path\n";
         return 1;
     }
 
@@ -63,6 +65,12 @@ inline int runRole(int argc, char* argv[], const char* role,
         return 1;
     }
 
+    const std::string logPath = argv[4];
+
+    if (!appendLog(logPath, role, "Uruchomiono proces.")) {
+        return 1;
+    }
+
     MuseumState* state =
         attachSharedMemory(shmid, registerVisitor ? 0 : SHM_RDONLY);
     if (state == nullptr) {
@@ -99,18 +107,26 @@ inline int runRole(int argc, char* argv[], const char* role,
         }
     }
 
-    std::ostringstream message;
-    message << '[' << role << "] PID: " << getpid()
-            << ", SHMID: " << shmid
-            << ", SEMID: " << semid
-            << ", MSGID: " << msgid
-            << ", Pojemnosc muzeum: " << capacity;
+    std::ostringstream event;
+
+    event << "SHMID: " << shmid
+          << ", SEMID: " << semid
+          << ", MSGID: " << msgid
+          << ", Pojemnosc muzeum: " << capacity;
 
     if (registerVisitor) {
-        message << ", Nr rejestracji: " << registered;
+        event << ", Nr rejestracji: " << registered;
     }
 
-    message << '\n';
+    if (!appendLog(logPath, role, event.str())) {
+        return 1;
+    }
+
+    std::ostringstream message;
+
+    message << '[' << role << "] PID: " << getpid()
+            << ", " << event.str() << '\n';
+
     std::cout << message.str() << std::flush;
 
     return 0;
