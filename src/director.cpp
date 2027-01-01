@@ -17,9 +17,55 @@
 #include "message_queue.h"
 #include "signal_utils.h"
 #include "log_utils.h"
+#include "calendar_utils.h"
 
 namespace {
     constexpr int MAX_TEST_VISITORS = 50;
+
+    std::string formatMinute(int minute) {
+        if (minute < 0 ||
+            minute >= MuseumCalendar::MINUTES_PER_DAY) {
+            return "--:--";
+        }
+
+        const int hour = minute / 60;
+        const int minutes = minute % 60;
+
+        std::string result = "00:00";
+
+        result[0] = static_cast<char>('0' + hour / 10);
+        result[1] = static_cast<char>('0' + hour % 10);
+        result[3] = static_cast<char>('0' + minutes / 10);
+        result[4] = static_cast<char>('0' + minutes % 10);
+
+        return result;
+    }
+
+    const char* phaseName(MuseumCalendar::Phase phase) {
+        using MuseumCalendar::Phase;
+
+        switch (phase) {
+            case Phase::InvalidTime:
+                return "Niepoprawny czas";
+
+            case Phase::ClosedDay:
+                return "Dzien zamkniety";
+
+            case Phase::BeforeOpening:
+                return "Przed otwarciem";
+
+            case Phase::Open:
+                return "Otwarte";
+
+            case Phase::Leaving:
+                return "Opuszczanie sal";
+
+            case Phase::AfterClosing:
+                return "Po zamknieciu";
+        }
+
+        return "Nieznany stan";
+    }
 
     struct DirectorLogger {
         const std::string& path;
@@ -262,26 +308,53 @@ int main(int argc, char* argv[]) {
     int capacity = Config::DEFAULT_CAPACITY;
     int visitorCount = Config::DEFAULT_VISITOR_COUNT;
 
-    if (argc > 3 ||
+    if (argc > 5 || argc == 4 ||
         (argc >= 2 && !parsePositiveInt(argv[1], capacity)) ||
         (argc >= 3 && !parsePositiveInt(argv[2], visitorCount))) {
         std::cerr << "Uzycie: " << argv[0]
-                  << " [pojemnosc [liczba_zwiedzajacych]]\n"
-                  << "Parametry musza byc dodatnimi liczbami calkowitymi.\n";
+                  << " [pojemnosc [liczba_zwiedzajacych [data godzina]]]\n"
+                  << "Pojemnosc i liczba zwiedzajacych musza byc dodatnie.\n"
+                  << "Format daty: RRRR-MM-DD, godziny: GG:MM.\n";
         return 1;
     }
 
+    const char* dateArg = argc == 5 ?
+        argv[3] : Config::DEFAULT_SIMULATION_DATE;
+
+    const char* timeArg = argc == 5 ?
+        argv[4] : Config::DEFAULT_SIMULATION_TIME;
+
+    MuseumCalendar::Date simulationDate{};
+    int simulationMinute = -1;
+    MuseumCalendar::DaySchedule schedule;
+
+    if (!MuseumCalendar::parseDate(dateArg, simulationDate) ||
+        !MuseumCalendar::parseTime(timeArg, simulationMinute) ||
+        !MuseumCalendar::getSchedule(simulationDate, schedule)) {
+        std::cerr << "Niepoprawna data lub godzina symulacji.\n";
+        return 1;
+    }
+
+    const MuseumCalendar::Phase phase =
+        MuseumCalendar::getPhase(schedule, simulationMinute);
+
+    const bool startSimulation =
+        phase == MuseumCalendar::Phase::Open;
+
     struct rlimit limits {};
-    if (getrlimit(RLIMIT_NPROC, &limits) == -1) {
+    if (startSimulation &&
+        getrlimit(RLIMIT_NPROC, &limits) == -1) {
         std::perror("getrlimit");
         return 1;
     }
 
-    const rlim_t plannedProcesses =
+    const rlim_t plannedProcesses = startSimulation ?
         static_cast<rlim_t>(visitorCount) + 1 +
-        Config::CASHIER_COUNT + Config::CHECKPOINT_COUNT;
+        Config::CASHIER_COUNT + Config::CHECKPOINT_COUNT :
+        static_cast<rlim_t>(1);
 
-    if (limits.rlim_cur != RLIM_INFINITY &&
+    if (startSimulation &&
+        limits.rlim_cur != RLIM_INFINITY &&
         plannedProcesses > limits.rlim_cur) {
         std::cerr << "Planowana liczba procesow przekracza limit uzytkownika.\n";
         return 1;
@@ -318,12 +391,78 @@ int main(int argc, char* argv[]) {
 
     std::cout << "[DYREKTOR] LOG: " << logPath << std::endl;
 
+    auto reportCalendar = [&](const std::string& event) {
+        std::cout << "[DYREKTOR] " << event << '\n';
+        logger.write(event);
+    };
+
+    reportCalendar(
+        "Data symulacji: " + std::string(dateArg));
+
+    reportCalendar(
+        "Godzina symulacji: " + formatMinute(simulationMinute));
+
+    reportCalendar(
+        "Stan muzeum: " + std::string(phaseName(phase)));
+
+    if (schedule.isOpen) {
+        reportCalendar(
+            "Godziny otwarcia: " +
+            formatMinute(schedule.openingMinute) + " - " +
+            formatMinute(schedule.closingMinute));
+
+        reportCalendar(
+            "Opuszczanie sal od: " +
+            formatMinute(schedule.leavingMinute));
+    }
+
+    reportCalendar(
+        "Darmowy wieczor dzisiaj: " +
+        std::string(schedule.freeEvening ? "TAK" : "NIE"));
+
+    reportCalendar(
+        "Darmowy wieczor teraz: " +
+        std::string(
+            MuseumCalendar::isFreeEvening(schedule, simulationMinute)
+            ? "TAK" : "NIE"));
+
+    if (!startSimulation) {
+        reportCalendar(
+            "Brak przyjmowania zwiedzajacych. "
+            "Nie utworzono IPC ani procesow potomnych.");
+    }
+
+    std::cout << std::flush;
+
+    if (!SimulationSignals::observePendingTermination() ||
+        !logger.ok) {
+        return 1;
+    }
+
+    if (SimulationSignals::terminationSignal != 0) {
+        reportCalendar(
+            "Przerwano symulacje sygnalem: " +
+            std::to_string(SimulationSignals::terminationSignal));
+
+        return logger.ok ?
+            128 + SimulationSignals::terminationSignal : 1;
+    }
+
+    if (!startSimulation) {
+        return 0;
+    }
+
     int shmid = -1;
     MuseumState* state = createMuseumState(capacity, shmid);
     if (state == nullptr) {
         logger.write("Blad tworzenia pamieci dzielonej.");
         return 1;
     }
+
+    state->simulationDate = simulationDate;
+    state->simulationMinute = simulationMinute;
+    state->daySchedule = schedule;
+    state->admissionOpen = startSimulation;
 
     const std::string shmidArg = std::to_string(shmid);
 

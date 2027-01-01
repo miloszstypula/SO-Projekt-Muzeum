@@ -111,3 +111,48 @@
 - Błąd logowania nie pomija procedury sprzątania zasobów IPC.
 - W przypadku utraty możliwości zapisu dziennik może być
   niekompletny, a informacje o błędzie trafiają na stderr.
+
+## Kalendarz muzeum
+
+Moduł `include/calendar_utils.h` odpowiada za:
+
+- walidację daty i godziny;
+- obsługę lat przestępnych;
+- wyznaczanie dnia tygodnia;
+- ustalanie godzin otwarcia muzeum;
+- obsługę dni świątecznych i darmowych wieczorów;
+- określanie aktualnego etapu funkcjonowania muzeum.
+
+Godzina jest reprezentowana jako liczba minut od północy.
+
+Struktura `MuseumState` przechowuje dodatkowo:
+
+- `simulationDate` - datę symulacji;
+- `simulationMinute` - minutę symulacji;
+- `daySchedule` - harmonogram danego dnia.
+
+Dyrektor inicjalizuje kalendarz przed uruchomieniem procesów
+potomnych. Procesy uzyskują dostęp do tych danych za pośrednictwem
+pamięci dzielonej System V.
+
+Zasoby IPC są tworzone tylko wtedy, gdy początkowy stan
+kalendarza pozwala na przyjmowanie zwiedzających.
+
+Informacje o kalendarzu są zapisywane w dzienniku symulacji.
+Znaczniki czasu wpisów pozostają rzeczywistymi znacznikami UTC,
+niezależnymi od symulowanej daty i godziny.
+
+Przyjęto interpretację, zgodnie z którą specjalny darmowy wieczór
+wydłuża godziny otwarcia do 21:45. Opuszczanie sal rozpoczyna się
+wtedy o 21:15. Jest to wyjątek od standardowych godzin piątkowych.
+
+Na obecnym etapie kalendarz określa stan początkowy symulacji.
+Automatyczny upływ czasu i obsługa wychodzenia zwiedzających
+zostaną zintegrowane z dalszą logiką muzeum.
+
+Walidacja modułu:
+
+- 44/44 testów jednostkowych;
+- 5/5 wstępnych testów integracyjnych;
+- 16/16 rozszerzonych testów integracyjnych, obejmujących
+  pamięć dzieloną, logi oraz sprzątanie IPC.

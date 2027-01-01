@@ -3,6 +3,7 @@
 
 #include <sys/types.h>
 #include "config.h"
+#include "calendar_utils.h"
 
 enum class Gender {
     Unspecified,
@@ -38,6 +39,10 @@ struct MuseumState {
     int exitedCount;
     bool admissionOpen;
     bool evacuationRequested;
+
+    MuseumCalendar::Date simulationDate{};
+    int simulationMinute = -1;
+    MuseumCalendar::DaySchedule daySchedule{};
     CheckpointState checkpoints[Config::CHECKPOINT_COUNT];
 };
 

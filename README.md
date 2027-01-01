@@ -36,14 +36,46 @@ make clean
 
 ## Parametry uruchomienia
 
-Program dyrektora przyjmuje dwa opcjonalne argumenty:
+Program dyrektora przyjmuje następujące opcjonalne argumenty:
 
-- Pojemnosc muzeum (domyslnie 10).
-- Laczna liczba zwiedzajacych (domyslnie 20).
+- Pojemność muzeum (domyślnie 10).
+- Łączna liczba zwiedzających (domyślnie 20).
+- Data symulacji (domyślnie 2027-01-04).
+- Godzina symulacji (domyślnie 09:00).
 
-Przykladowe uruchomienie: `./bin/director 5 12`.
+Składnia:
 
-Pozostale programy: `bin/cashier`, `bin/technician` i `bin/visitor`.
+    ./bin/director [pojemnosc [liczba_zwiedzajacych [data godzina]]]
+
+Data ma format RRRR-MM-DD, a godzina GG:MM.
+Datę i godzinę należy podawać razem.
+
+Przykładowe uruchomienia:
+
+    ./bin/director 5 12
+    ./bin/director 5 20 2027-02-05 18:30
+
+Pozostałe programy: `bin/cashier`, `bin/technician` i `bin/visitor`.
+
+## Kalendarz symulacji
+
+Muzeum jest zamknięte we wtorki oraz 1 stycznia, 1 maja
+i 25 grudnia. Standardowe godziny otwarcia to 09:00-18:00,
+a w środy i piątki 09:00-21:00.
+
+Przyjęto, że podczas darmowego wieczoru w pierwszy piątek
+miesiąca (z wyjątkiem lipca i sierpnia) muzeum jest czynne
+do 21:45.
+
+Opuszczanie sal rozpoczyna się 30 minut przed zamknięciem.
+Od tego momentu nie przyjmuje się nowych zwiedzających.
+
+Uruchomienie programu poza czasem przyjmowania zwiedzających
+kończy się poprawnie, bez tworzenia procesów potomnych i IPC.
+Niepoprawna data lub godzina powoduje zakończenie z kodem 1.
+
+Czas symulacji jest niezależny od rzeczywistego czasu systemowego.
+Na obecnym etapie określa początkowy stan muzeum.
 
 ## Zarządzanie procesami
 
